@@ -322,7 +322,7 @@ function vMesas(){
   h+=`<h2>Cobradas hoy (${cer.filter(c=>c.estado==='Cerrada').length})</h2>`;
   h+=cer.length?`<div class="card list">${cer.map(c=>{
       const t=c.cortesia==='Sí'?0:subtotal(c.id_cuenta)-c.descuento+c.propina;
-      const tag=c.estado==='Anulada'?'<span class="pill off">Anulada</span>':c.cortesia==='Sí'?'<span class="pill warn">Cortesía</span>':`<span class="pill ok">${esc(c.forma_pago)}</span>`;
+      const tag=c.estado==='Anulada'?'<span class="pill off">Anulada</span>':c.cortesia==='Sí'?'<span class="pill warn">Cortesía</span>':`<span class="pill ok">${c.forma_pago==='Mixto'?'Efectivo + Transf.':esc(c.forma_pago)}${c.medio_transferencia?' · '+esc(c.medio_transferencia):''}</span>`;
       return `<div class="item" data-cuenta="${c.id_cuenta}" role="button" tabindex="0"><div><div class="t">${esc(c.mesa)} <span class="muted">#${c.num_dia}</span></div><div class="s">${esc(c.hora_cierre||'')} · ${tag}</div></div><b class="num">${c.estado==='Anulada'?'—':fmt(t)}</b></div>`}).join('')}</div>`
     :'<div class="empty">Todavía no se ha cobrado ninguna cuenta.</div>';
   return h;
@@ -354,7 +354,7 @@ function renderCuenta(){
   const pend=ls_.filter(l=>!Number(l.comanda)).reduce((s,l)=>s+l.unidades,0);
   const porImp=ls_.filter(l=>Number(l.comanda)&&!l.impresa).reduce((s,l)=>s+l.unidades,0);
   let h=`<div class="head"><div class="wrap"><div class="row"><button class="back" data-act="cerrarVista">‹ Mesas</button>
-      <div style="text-align:right"><div class="ttl">${esc(c.mesa)}</div><div class="small muted">#${c.num_dia} · ${esc(c.hora_apertura)} · ${esc(c.abrio)}</div></div></div></div></div><div class="wrap" style="padding-bottom:190px">`;
+      <div style="text-align:right"><div class="ttl">${esc(c.mesa)}</div><div class="small muted">#${c.num_dia} · ${esc(c.hora_apertura)} · ${esc(c.abrio)}</div>${ab?'<button class="link" data-act="cambiarMesa" style="padding:2px 0">⇄ Cambiar mesa</button>':''}</div></div></div></div><div class="wrap" style="padding-bottom:340px">`;
   if(!ab){
     const est=c.estado==='Anulada'?'<div class="banner err" style="margin-top:12px">Cuenta anulada. '+esc(c.nota||'')+'</div>':'';
     h+=est+`<div style="margin-top:12px">${reciboHtml(c)}</div><div class="stack" style="margin-top:12px">${c.estado==='Cerrada'?botonesRecibo(c):''}
@@ -459,14 +459,20 @@ function esperaCola(){return new Promise(r=>{const t=()=>qBusy||Q.length?setTime
 function formCobrar(){
   const c=cuenta(S.cuentaId),sub=subtotal(c.id_cuenta),pct=Number(param('propina_sugerida_pct',10));
   const sug=Math.round(sub*pct/100/100)*100;
-  S.cob={forma:S.init.pagos[0],propina:0,descuento:0,motivo:'',cortesia:false,recibido:'',sug};
+  S.cob={forma:S.init.pagos[0],propina:0,descuento:0,motivo:'',cortesia:false,recibido:'',sug,ef:'',medio:'',medioOtro:''};
   openSheet(`<div class="ttl" style="margin:4px 0 10px">Cobrar ${esc(c.mesa)}</div><div id="cobBody"></div>`);renderCobro();
 }
 function renderCobro(){
   const c=cuenta(S.cuentaId),sub=subtotal(c.id_cuenta),k=S.cob;
-  const total=k.cortesia?0:sub-k.descuento+k.propina,cambio=num(k.recibido)-total;
+  const total=k.cortesia?0:sub-k.descuento+k.propina;
+  const mixto=k.forma==='Mixto',efParte=mixto?num(k.ef):(k.forma==='Efectivo'?total:0),trParte=mixto?Math.max(total-num(k.ef),0):(k.forma==='Transferencia'?total:0);
+  const cambio=num(k.recibido)-efParte,conTr=!k.cortesia&&trParte>0;
+  const medios=String(param('medios_transferencia','Nequi,Daviplata,Bancolombia')).split(',').map(x=>x.trim()).filter(Boolean);
   $('cobBody').innerHTML=`<div class="stack">
-    <div><label class="f">Forma de pago</label><div class="seg">${S.init.pagos.map(p=>`<button data-forma="${esc(p)}" aria-pressed="${k.forma===p&&!k.cortesia}">${esc(p)}</button>`).join('')}</div></div>
+    <div><label class="f">Forma de pago</label><div class="seg" style="grid-auto-flow:row;grid-template-columns:1fr 1fr">${S.init.pagos.map(p=>`<button data-forma="${esc(p)}" aria-pressed="${k.forma===p&&!k.cortesia}">${esc(p)}</button>`).join('')}<button data-forma="Mixto" aria-pressed="${mixto&&!k.cortesia}" style="grid-column:1/-1">Efectivo + Transferencia</button></div></div>
+    ${mixto&&!k.cortesia?`<div class="grid2"><div><label class="f" for="cobEf">En efectivo</label><input class="in num" id="cobEf" inputmode="numeric" value="${esc(k.ef)}" placeholder="$"></div><div><label class="f">En transferencia</label><div class="in num" style="display:flex;align-items:center;font-weight:800">${k.ef?fmt(trParte):'—'}</div></div></div>`:''}
+    ${conTr?`<div><label class="f">¿Por dónde transfirió?</label><div class="chips">${medios.map(m=>`<button class="chip" data-medio="${esc(m)}" aria-pressed="${k.medio===m}">${esc(m)}</button>`).join('')}<button class="chip" data-medio="Otro" aria-pressed="${k.medio==='Otro'}">Otro</button></div>
+      ${k.medio==='Otro'?`<input class="in" id="cobMedio" value="${esc(k.medioOtro)}" placeholder="¿Cuál?">`:''}</div>`:''}
     <div><label class="f">Propina voluntaria</label><div class="chips"><button class="chip" data-prop="0" aria-pressed="${k.propina===0}">Sin propina</button><button class="chip" data-prop="${k.sug}" aria-pressed="${k.propina===k.sug&&k.sug>0}">${param('propina_sugerida_pct',10)}% · ${fmt(k.sug)}</button><button class="chip" data-prop="otra" aria-pressed="${k.propina>0&&k.propina!==k.sug}">Otro valor</button></div>
       <input class="in num" id="cobProp" inputmode="numeric" placeholder="Valor de la propina" value="${k.propina&&k.propina!==k.sug?k.propina:''}" ${k.propina>0&&k.propina!==k.sug||k._otra?'':'hidden'}></div>
     <details ${k.descuento||k.cortesia?'open':''}><summary class="link" style="list-style:none">Descuento o cortesía</summary><div class="stack" style="margin-top:8px">
@@ -476,14 +482,18 @@ function renderCobro(){
       ${k.descuento&&!k.cortesia?`<div class="tot"><span>Descuento</span><span class="num">−${fmt(k.descuento)}</span></div>`:''}
       ${k.propina&&!k.cortesia?`<div class="tot"><span>Propina voluntaria</span><span class="num">${fmt(k.propina)}</span></div>`:''}
       <div class="tot big"><span>${k.cortesia?'Cortesía':'Total a cobrar'}</span><span class="num">${fmt(total)}</span></div></div>
-    ${k.forma==='Efectivo'&&!k.cortesia?`<div class="grid2"><div><label class="f">Recibido</label><input class="in num" id="cobRec" inputmode="numeric" value="${esc(k.recibido)}" placeholder="$"></div><div><label class="f">Vueltas</label><div class="in num" style="display:flex;align-items:center;font-weight:800;${cambio<0&&k.recibido?'color:var(--danger)':''}">${k.recibido?fmt(cambio):'—'}</div></div></div>`:''}
+    ${efParte>0&&!k.cortesia?`<div class="grid2"><div><label class="f">Recibido${mixto?' en efectivo':''}</label><input class="in num" id="cobRec" inputmode="numeric" value="${esc(k.recibido)}" placeholder="$"></div><div><label class="f">Vueltas</label><div class="in num" style="display:flex;align-items:center;font-weight:800;${cambio<0&&k.recibido?'color:var(--danger)':''}">${k.recibido?fmt(cambio):'—'}</div></div></div>`:''}
     <button class="btn full green" data-act="cobrarOk">${k.cortesia?'Cerrar como cortesía':'Cobrar '+fmt(total)}</button></div>`;
 }
 async function cobrarOk(){
   const k=S.cob,c=cuenta(S.cuentaId);
   if(k.descuento>0&&!k.motivo.trim()&&!k.cortesia){toast('Escribe el motivo del descuento.',true);return}
+  const total=subtotal(c.id_cuenta)-k.descuento+k.propina,efM=num(k.ef);
+  if(k.forma==='Mixto'&&!k.cortesia&&(efM<=0||efM>=total)){toast('Escribe cuánto pagan en efectivo (menos que el total).',true);return}
+  const medio=k.medio==='Otro'?(k.medioOtro||'Otro'):k.medio;
   await esperaCola();
-  try{await doCall('cerrarCuenta',{id_cuenta:c.id_cuenta,forma_pago:k.forma,propina:k.cortesia?0:k.propina,descuento:k.cortesia?0:k.descuento,motivo_descuento:k.motivo,cortesia:k.cortesia?'Sí':'No'},'Cuenta cobrada');
+  try{await doCall('cerrarCuenta',{id_cuenta:c.id_cuenta,forma_pago:k.forma,propina:k.cortesia?0:k.propina,descuento:k.cortesia?0:k.descuento,motivo_descuento:k.motivo,cortesia:k.cortesia?'Sí':'No',
+      pago_efectivo:k.forma==='Mixto'?efM:0,pago_transferencia:k.forma==='Mixto'?total-efM:0,medio_transferencia:medio},'Cuenta cobrada');
     closeSheet();await refresh(true);renderCuenta();
   }catch(e){}
 }
@@ -504,8 +514,14 @@ function reciboHtml(c,extra){
     ${r.desc?`<div class="tot"><span>Descuento</span><span class="num">−${fmt(r.desc)}</span></div>`:''}
     ${r.prop?`<div class="tot"><span>Propina voluntaria</span><span class="num">${fmt(r.prop)}</span></div>`:''}
     <div class="tot big"><span>${c.cortesia==='Sí'?'Cortesía de la casa':'Total'}</span><span class="num">${fmt(r.total)}</span></div>
-    ${r.cerrada&&c.forma_pago?`<div class="small" style="margin-top:4px">Pagado con ${esc(c.forma_pago.toLowerCase())}</div>`:''}
+    ${r.cerrada&&c.forma_pago?`<div class="small" style="margin-top:4px">${pagoTexto(c)}</div>`:''}
     <div class="leg">${esc(param('leyenda_cuenta','Cuenta de consumo. No es una factura de venta.'))}<br>¡Gracias por visitarnos!</div></div>`;
+}
+function pagoTexto(c){
+  const m=c.medio_transferencia?` (${esc(c.medio_transferencia)})`:'';
+  if(c.forma_pago==='Mixto')return `Pagado: efectivo ${fmt(c.pago_efectivo)} + transferencia ${fmt(c.pago_transferencia)}${m}`;
+  if(c.forma_pago==='Transferencia')return 'Pagado con transferencia'+m;
+  return 'Pagado con '+esc(String(c.forma_pago).toLowerCase());
 }
 function reciboTexto(c){
   const r=reciboDatos(c);
@@ -580,6 +596,70 @@ async function comanda(todo,envio,idc){
     toast(r.reimpresion?'Comanda reimpresa':'Comanda impresa');
   }catch(e){if(w)w.close()}
 }
+/* Cambiar de mesa: el pedido completo pasa a una mesa libre */
+function formCambiarMesa(){
+  const c=cuenta(S.cuentaId);
+  const ocup=new Set(abiertas().filter(x=>x.canal==='Mesa'&&x.id_cuenta!==c.id_cuenta).map(x=>baseMesa(x.mesa)));
+  openSheet(`<div class="ttl" style="margin:4px 0 4px">Pasar ${esc(c.mesa)} a…</div><p class="small muted" style="margin:0 0 10px">Se mueve todo el pedido. Las mesas ocupadas no se pueden elegir.</p>
+    <div class="mesas">${S.init.mesas.map(m=>{const o=ocup.has(m)||m===baseMesa(c.mesa)&&c.canal==='Mesa';
+      return `<button class="mesa ${o?'':'on'}" ${o?'disabled style="opacity:.45"':`data-mover="${esc(m)}"`}><span class="n">${esc(m.replace(/^Mesa\s*/i,''))}</span><span class="st">${o?(m===baseMesa(c.mesa)?'actual':'ocupada'):'libre'}</span></button>`}).join('')}</div>`);
+}
+async function moverMesa(m){
+  const c=cuenta(S.cuentaId);
+  await esperaCola();
+  try{const r=await doCall('moverMesa',{id_cuenta:c.id_cuenta,mesa:m});
+    await refresh(true);
+    const enCocina=lineasDe(c.id_cuenta).some(l=>l.impresa);
+    if(enCocina){S.aviso={de:r.anterior,a:r.cuenta.mesa};
+      openSheet(`<div class="ttl" style="margin:4px 0 6px">Listo: ahora es ${esc(r.cuenta.mesa)}</div><p class="muted" style="margin:0 0 12px">Parte del pedido ya estaba en cocina. ¿Les avisamos del cambio?</p><div class="stack"><button class="btn full" data-act="avisoMesa">🖨 Imprimir aviso para cocina</button><button class="btn ghost full" data-act="closeSheet">No hace falta</button></div>`);}
+    else{closeSheet();toast('Pasó a '+r.cuenta.mesa)}
+    renderCuenta();
+  }catch(e){}
+}
+/* Ventana de impresión para tirillas de 58 mm */
+function imprimirHtml(w,titulo,cuerpo){
+  const a=Number(param('ancho_papel_mm',58));
+  const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titulo)}</title>
+    <style>@page{size:${a}mm auto;margin:0}body{font-family:Arial,Helvetica,sans-serif;width:${a-10}mm;margin:0 auto;padding:2mm 0;color:#000;font-size:12px}
+    .c{text-align:center}.t{display:flex;justify-content:space-between;gap:2mm;padding:.4mm 0}.t span:last-child{white-space:nowrap}.b{font-weight:800}.big{font-size:15px;font-weight:800}
+    .sep{border-top:1px dashed #000;margin:2mm 0}.h{font-weight:800;margin-top:2mm;text-transform:uppercase;font-size:11px}.ind{padding-left:3mm}.np{text-align:center;margin:6mm 0}@media print{.np{display:none}}</style></head>
+    <body>${cuerpo}<div class="np"><button onclick="window.close()" style="font-size:18px;padding:12px 22px;border-radius:10px;border:2px solid #302E79;background:#fff;color:#302E79;font-weight:700">✕ Cerrar y volver</button></div>
+    <script>window.onload=function(){window.print()}<\/script></body></html>`;
+  w.document.open();w.document.write(html);w.document.close();
+}
+function avisoMesa(){
+  const w=window.open('','_blank');if(!w){toast('Este equipo no deja abrir la impresión.',true);return}
+  const v=S.aviso||{};
+  imprimirHtml(w,'Cambio de mesa',`<div class="c"><div class="big" style="font-size:18px">CAMBIO DE MESA</div><div class="sep"></div>
+    <div style="font-size:20px;font-weight:800">${esc(v.de)}<br>↓<br>${esc(v.a)}</div><div class="sep"></div><div>${new Date().toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'})} · ${esc(S.user)}</div></div>`);
+  closeSheet();
+}
+async function tirilla(){
+  const w=window.open('','_blank');if(w)w.document.write('<p style="font-family:sans-serif">Preparando resumen…</p>');
+  try{
+    const r=await doCall('tirilla',S.fechaVer&&isAdmin()?{fecha:S.fechaVer}:{});
+    const k=r.caja,cerrada=k.contado!=null;
+    const fila=(a,b,cl)=>`<div class="t ${cl||''}"><span>${a}</span><span>${b}</span></div>`;
+    let h=`<div class="c"><img src="${LOGO_WORD}" style="height:10mm"><div class="b" style="margin-top:1mm">RESUMEN DEL DÍA</div>
+      <div>${esc(fLarga(r.fecha))}</div><div class="b">${cerrada?'CIERRE DEL DÍA':'CORTE PARCIAL · caja abierta'}</div><div style="font-size:10px">Impreso ${esc(r.hora)} · ${esc(r.usuario)}</div></div><div class="sep"></div>`;
+    h+=`<div class="h">Ventas</div>`+fila('Cuentas cobradas',k.cuentas)+fila('Ventas',fmt(k.ventas),'big');
+    Object.keys(k.porPago).forEach(p=>{h+=fila(esc(p),fmt(k.porPago[p]),'ind')});
+    const med=Object.keys(k.porMedio||{});
+    if(med.length){h+=`<div class="ind" style="font-size:10px;margin-top:.5mm">Transferencias por medio (con propina):</div>`;med.forEach(m=>{h+=fila(esc(m),fmt(k.porMedio[m]),'ind')})}
+    if(k.propinas)h+=fila('Propinas (del equipo)',fmt(k.propinas));
+    if(k.descuentos)h+=fila('Descuentos',fmt(k.descuentos));
+    if(k.cortesias)h+=fila('Cortesías',fmt(k.cortesias));
+    if(r.anuladas)h+=fila('Cuentas anuladas',r.anuladas);
+    if(r.abiertas.n)h+=`<div class="sep"></div><div class="h">Cuentas abiertas (sin cobrar)</div>`+fila(r.abiertas.n+' cuenta'+(r.abiertas.n>1?'s':''),fmt(r.abiertas.total))+`<div style="font-size:10px">${r.abiertas.mesas.map(esc).join(', ')}</div>`;
+    h+=`<div class="sep"></div><div class="h">Caja (efectivo)</div>`+fila('Base',k.base==null?'—':fmt(k.base))+fila('+ Ventas en efectivo',fmt(k.efectivoVentas))+fila('+ Propinas en efectivo',fmt(k.efectivoPropinas))+fila('− Gastos pagados de la caja',fmt(k.egresosCaja));
+    r.gastosCaja.forEach(g=>{h+=fila(esc(g.concepto),fmt(g.valor),'ind')});
+    h+=fila('Debería haber',k.esperado==null?'—':fmt(k.esperado),'big');
+    if(cerrada){h+=fila('Se contó',fmt(k.contado))+fila('Diferencia',Math.abs(k.diferencia)<1000?'Cuadró':(k.diferencia<0?'Faltan ':'Sobran ')+fmt(Math.abs(k.diferencia)),'b')}
+    if(r.productos.length){h+=`<div class="sep"></div><div class="h">Productos vendidos</div>`;r.productos.forEach(x=>{h+=fila(`${x.u} × ${esc(x.n)}`,fmt(x.v))})}
+    h+=`<div class="sep"></div><div style="margin-top:6mm">Entregó: ____________________</div><div style="margin-top:5mm">Recibió: ____________________</div>`;
+    if(w)imprimirHtml(w,'Resumen del día',h);else toast('Este equipo no deja abrir la impresión.',true);
+  }catch(e){if(w)w.close()}
+}
 async function copiar(){const c=cuenta(S.cuentaId);try{await navigator.clipboard.writeText(reciboTexto(c));toast('Texto copiado')}catch(e){toast('No se pudo copiar en este celular.',true)}}
 
 /* ---------- Egresos ---------- */
@@ -640,7 +720,7 @@ async function cargarEgresos(){if(!isAdmin()){try{S.misEg=await call('misEgresos
 /* ---------- Caja ---------- */
 function vCaja(){
   const d=S.dia;if(!d)return'';
-  let h='';
+  let h=`<button class="btn ghost full" data-act="tirilla" style="margin-bottom:12px">🖨 Imprimir resumen del día</button>`;
   if(isAdmin())h+=`<div class="row" style="margin-bottom:6px"><label class="f" for="cjF" style="margin:0">Día</label><input class="in" id="cjF" type="date" value="${esc(S.fechaVer||hoy())}" style="max-width:200px"></div>`;
   if(!d.cajaAbierta&&(!S.fechaVer||S.fechaVer===hoy()))h+=`<div class="card stack"><b>La caja de hoy no está abierta</b><div class="row"><input class="in num" id="baseIn" inputmode="numeric" placeholder="Base del día"><button class="btn" data-act="abrirCaja">Abrir</button></div></div>`;
   if(isAdmin()&&d.caja){
@@ -757,10 +837,11 @@ document.addEventListener('click',async ev=>{
   if(d.tab){S.tab=d.tab;if(S.fechaVer&&d.tab!=='caja'){S.fechaVer=null;S.dia=null;refresh(true)}if(d.tab==='egresos')cargarEgresos().then(render);render();window.scrollTo(0,0);return}
   if(d.tabgo){S.tab=d.tabgo;if(d.pend)cargarPend();render();return}
   if(d.printc)return comanda(false,0,d.printc);
+  if(d.mover)return moverMesa(d.mover);
   if(d.mesa)return tocarMesa(d.mesa);
   if(d.nuevo)return nuevaCuenta({canal:d.nuevo});
   if(d.cuenta){closeSheet();return abrirVista(d.cuenta)}
-  if(d.linea){S.open[d.linea]=!S.open[d.linea];return renderCuenta()}
+  if(d.linea){S.open[d.linea]=!S.open[d.linea];renderCuenta();if(S.open[d.linea]){const el=document.querySelector(`[data-linea="${d.linea}"]`);if(el)el.parentElement.scrollIntoView({block:'center',behavior:'smooth'})}return}
   if(d.mas)return cambiarUnidades(d.mas,1);
   if(d.menos)return cambiarUnidades(d.menos,-1);
   if(d.borrar){const l=S.dia.lineas.find(x=>x.id_linea===d.borrar);return cambiarUnidades(d.borrar,-l.unidades)}
@@ -768,6 +849,7 @@ document.addEventListener('click',async ev=>{
   if(d.sec!==undefined){S.pickSec=d.sec;return renderCuenta()}
   if(d.dv)return divCambio(d.dv,Number(d.d));
   if(d.forma){S.cob.forma=d.forma;S.cob.cortesia=false;return renderCobro()}
+  if(d.medio){S.cob.medio=S.cob.medio===d.medio?'':d.medio;renderCobro();if(d.medio==='Otro'){const i=$('cobMedio');if(i)i.focus()}return}
   if(d.prop!==undefined){if(d.prop==='otra'){S.cob._otra=true;renderCobro();const i=$('cobProp');i.hidden=false;i.focus();return}S.cob._otra=false;S.cob.propina=Number(d.prop);return renderCobro()}
   if(d.egpag){leerEgForm();S.egForm.pagado=d.egpag;return render()}
   if(d.egforma){leerEgForm();S.egForm.forma=d.egforma;return render()}
@@ -787,6 +869,7 @@ document.addEventListener('click',async ev=>{
     otro:formOtro,
     otroOk(){const n=$('otN').value.trim(),p=num($('otP').value);if(!n){toast('Escribe qué es.',true);return}closeSheet();agregar('OTRO',n,p)},
     comanda(){comanda(false)}, comandaTodo(){comanda(true)}, listo:pedidoListo,
+    cambiarMesa:formCambiarMesa, avisoMesa, tirilla,
     comandaUlt(){const b=document.querySelector('[data-act="comandaUlt"]');comanda(false,Number(b&&b.dataset.env))},
     dividir:formDividir, divOk:dividirOk, cobrar:formCobrar, cobrarOk, verRecibo, imprimir, copiar,
     async anular(){
@@ -809,6 +892,7 @@ document.addEventListener('click',async ev=>{
 document.addEventListener('input',ev=>{
   const t=ev.target;
   if(t.id==='pickQ'){S.pickQ=t.value;S._focusQ=true;renderCuenta();return}
+  if(t.id==='cobEf'||t.id==='cobMedio'){if(t.id==='cobEf')S.cob.ef=t.value;else{S.cob.medioOtro=t.value;return}const id=t.id,pos=t.selectionStart;renderCobro();const n=$(id);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}return}
   if(t.id==='cobRec'){S.cob.recibido=t.value;const pos=t.selectionStart;renderCobro();const n=$('cobRec');n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}return}
   if(t.dataset.ins!==undefined){const x=S.egForm.compras[Number(t.dataset.ins)];x[t.dataset.k]=t.value;if(t.dataset.k==='insumo'){const ins=S.init.insumos.find(i=>i.nombre===t.value);x.unidad=ins?ins.unidad:''}return}
 });
