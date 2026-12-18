@@ -551,12 +551,15 @@ function estadoLinea(l){
   if(Number(l.comanda))return 'listo · falta imprimir comanda';
   return 'falta marcar pedido listo';
 }
+function esBebida(l){const p=prod(l.id_producto);return !!p&&/bebida|cerveza/i.test(p.seccion||'')}
+function lineaComanda(l){return `<div style="font-size:16px;margin:1.5mm 0"><b>${l.unidades}</b> ${esc(l.producto)}${l.nota?`<div style="font-size:13px;font-style:italic">→ ${esc(l.nota)}</div>`:''}</div>`}
 function comandaHtml(r){
-  return r.envios.map(g=>{const n=g.envio,ord=n>1?` · ${n}.º pedido`:'';
+  return r.envios.map(g=>{const com=g.lineas.filter(l=>!esBebida(l)),beb=g.lineas.filter(esBebida);const n=g.envio,ord=n>1?` · ${n}.º pedido`:'';
     return `<div style="text-align:center"><div style="font-size:20px;font-weight:800;line-height:1.1">COMANDA<br>${esc(r.mesa).toUpperCase()}</div>
     <div style="font-size:12px;margin-top:1mm">${esc(r.hora)} · ${esc(r.mesero)}${r.todo?'':ord}${r.reimpresion?' · REIMPRESIÓN':''}</div></div>
     <div style="border-top:2px dashed #000;margin:2mm 0"></div>
-    ${g.lineas.map(l=>`<div style="font-size:16px;margin:1.5mm 0"><b>${l.unidades}</b> ${esc(l.producto)}${l.nota?`<div style="font-size:13px;font-style:italic">→ ${esc(l.nota)}</div>`:''}</div>`).join('')}
+    ${com.map(lineaComanda).join('')}
+    ${beb.length?`${com.length?'<div style="border-top:1px dashed #000;margin:2.5mm 0 1mm"></div>':''}<div style="font-size:12px;font-weight:800;letter-spacing:1px">BEBIDAS</div>${beb.map(lineaComanda).join('')}`:''}
     <div style="border-top:2px dashed #000;margin:3mm 0 4mm"></div>`}).join('');
 }
 async function pedidoListo(){
@@ -634,14 +637,14 @@ function avisoMesa(){
     <div style="font-size:20px;font-weight:800">${esc(v.de)}<br>↓<br>${esc(v.a)}</div><div class="sep"></div><div>${new Date().toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'})} · ${esc(S.user)}</div></div>`);
   closeSheet();
 }
-async function tirilla(){
-  const w=window.open('','_blank');if(w)w.document.write('<p style="font-family:sans-serif">Preparando resumen…</p>');
+async function tirilla(soloVer){
+  const w=soloVer?null:window.open('','_blank');if(w)w.document.write('<p style="font-family:sans-serif">Preparando resumen…</p>');
   try{
     const r=await doCall('tirilla',S.fechaVer&&isAdmin()?{fecha:S.fechaVer}:{});
     const k=r.caja,cerrada=k.contado!=null;
     const fila=(a,b,cl)=>`<div class="t ${cl||''}"><span>${a}</span><span>${b}</span></div>`;
     let h=`<div class="c"><img src="${LOGO_WORD}" style="height:10mm"><div class="b" style="margin-top:1mm">RESUMEN DEL DÍA</div>
-      <div>${esc(fLarga(r.fecha))}</div><div class="b">${cerrada?'CIERRE DEL DÍA':'CORTE PARCIAL · caja abierta'}</div><div style="font-size:10px">Impreso ${esc(r.hora)} · ${esc(r.usuario)}</div></div><div class="sep"></div>`;
+      <div>${esc(fLarga(r.fecha))}</div><div class="b">${cerrada?'CIERRE DEL DÍA':'CORTE PARCIAL · caja abierta'}</div><div style="font-size:10px">${soloVer?'Consultado':'Impreso'} ${esc(r.hora)} · ${esc(r.usuario)}</div></div><div class="sep"></div>`;
     h+=`<div class="h">Ventas</div>`+fila('Cuentas cobradas',k.cuentas)+fila('Ventas',fmt(k.ventas),'big');
     Object.keys(k.porPago).forEach(p=>{h+=fila(esc(p),fmt(k.porPago[p]),'ind')});
     const med=Object.keys(k.porMedio||{});
@@ -656,7 +659,9 @@ async function tirilla(){
     h+=fila('Debería haber',k.esperado==null?'—':fmt(k.esperado),'big');
     if(cerrada){h+=fila('Se contó',fmt(k.contado))+fila('Diferencia',Math.abs(k.diferencia)<1000?'Cuadró':(k.diferencia<0?'Faltan ':'Sobran ')+fmt(Math.abs(k.diferencia)),'b')}
     if(r.productos.length){h+=`<div class="sep"></div><div class="h">Productos vendidos</div>`;r.productos.forEach(x=>{h+=fila(`${x.u} × ${esc(x.n)}`,fmt(x.v))})}
-    h+=`<div class="sep"></div><div style="margin-top:6mm">Entregó: ____________________</div><div style="margin-top:5mm">Recibió: ____________________</div>`;
+    h+=`<div class="firmas"><div class="sep"></div><div style="margin-top:6mm">Entregó: ____________________</div><div style="margin-top:5mm">Recibió: ____________________</div></div>`;
+    if(soloVer){openSheet(`<style>.tirVer{font-size:15px}.tirVer .c{text-align:center}.tirVer .t{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.tirVer .t span:last-child{white-space:nowrap}.tirVer .b{font-weight:800}.tirVer .big{font-size:18px;font-weight:800}.tirVer .sep{border-top:1px dashed #999;margin:10px 0}.tirVer .h{font-weight:800;margin-top:8px;text-transform:uppercase;font-size:12px;color:#555}.tirVer .ind{padding-left:14px;color:#444}.tirVer .firmas{display:none}</style>
+      <div class="recibo tirVer">${h}</div><div class="stack" style="margin-top:12px"><button class="btn full" data-act="tirilla">🖨 Imprimir</button></div>`);return}
     if(w)imprimirHtml(w,'Resumen del día',h);else toast('Este equipo no deja abrir la impresión.',true);
   }catch(e){if(w)w.close()}
 }
@@ -720,7 +725,7 @@ async function cargarEgresos(){if(!isAdmin()){try{S.misEg=await call('misEgresos
 /* ---------- Caja ---------- */
 function vCaja(){
   const d=S.dia;if(!d)return'';
-  let h=`<button class="btn ghost full" data-act="tirilla" style="margin-bottom:12px">🖨 Imprimir resumen del día</button>`;
+  let h=`<div class="grid2" style="margin-bottom:12px"><button class="btn ghost" data-act="verTirilla">👁 Ver ventas del día</button><button class="btn ghost" data-act="tirilla">🖨 Imprimir resumen</button></div>`;
   if(isAdmin())h+=`<div class="row" style="margin-bottom:6px"><label class="f" for="cjF" style="margin:0">Día</label><input class="in" id="cjF" type="date" value="${esc(S.fechaVer||hoy())}" style="max-width:200px"></div>`;
   if(!d.cajaAbierta&&(!S.fechaVer||S.fechaVer===hoy()))h+=`<div class="card stack"><b>La caja de hoy no está abierta</b><div class="row"><input class="in num" id="baseIn" inputmode="numeric" placeholder="Base del día"><button class="btn" data-act="abrirCaja">Abrir</button></div></div>`;
   if(isAdmin()&&d.caja){
@@ -869,7 +874,7 @@ document.addEventListener('click',async ev=>{
     otro:formOtro,
     otroOk(){const n=$('otN').value.trim(),p=num($('otP').value);if(!n){toast('Escribe qué es.',true);return}closeSheet();agregar('OTRO',n,p)},
     comanda(){comanda(false)}, comandaTodo(){comanda(true)}, listo:pedidoListo,
-    cambiarMesa:formCambiarMesa, avisoMesa, tirilla,
+    cambiarMesa:formCambiarMesa, avisoMesa, tirilla:()=>tirilla(false), verTirilla:()=>tirilla(true),
     comandaUlt(){const b=document.querySelector('[data-act="comandaUlt"]');comanda(false,Number(b&&b.dataset.env))},
     dividir:formDividir, divOk:dividirOk, cobrar:formCobrar, cobrarOk, verRecibo, imprimir, copiar,
     async anular(){
