@@ -659,13 +659,15 @@ async function tirilla(soloVer){
     h+=`<div class="h">Ventas</div>`+fila('Cuentas cobradas',k.cuentas)+fila('Ventas',fmt(k.ventas),'big');
     Object.keys(k.porPago).forEach(p=>{h+=fila(esc(p),fmt(k.porPago[p]),'ind')});
     const med=Object.keys(k.porMedio||{});
-    if(med.length){h+=`<div class="ind" style="font-size:10px;margin-top:.5mm">Transferencias por medio (con propina):</div>`;med.forEach(m=>{h+=fila(esc(m),fmt(k.porMedio[m]),'ind')})}
-    if(k.propinas)h+=fila('Propinas (del equipo)',fmt(k.propinas));
+    if(med.length){h+=`<div class="ind" style="font-size:10px;margin-top:.5mm">Transferencias por medio (con servicio):</div>`;med.forEach(m=>{h+=fila(esc(m),fmt(k.porMedio[m]),'ind')})}
+    if(k.propinas)h+=fila('Servicio voluntario (del equipo)',fmt(k.propinas));
+    h+=fila('Total cobrado (ventas + servicio)',fmt(k.ventas+(k.propinas||0)),'big');
+    h+=`<div class="ind" style="font-size:10px">Es lo que suman los recibos del día.</div>`;
     if(k.descuentos)h+=fila('Descuentos',fmt(k.descuentos));
     if(k.cortesias)h+=fila('Cortesías',fmt(k.cortesias));
     if(r.anuladas)h+=fila('Cuentas anuladas',r.anuladas);
     if(r.abiertas.n)h+=`<div class="sep"></div><div class="h">Cuentas abiertas (sin cobrar)</div>`+fila(r.abiertas.n+' cuenta'+(r.abiertas.n>1?'s':''),fmt(r.abiertas.total))+`<div style="font-size:10px">${r.abiertas.mesas.map(esc).join(', ')}</div>`;
-    h+=`<div class="sep"></div><div class="h">Caja (efectivo)</div>`+fila('Base',k.base==null?'—':fmt(k.base))+fila('+ Ventas en efectivo',fmt(k.efectivoVentas))+fila('+ Propinas en efectivo',fmt(k.efectivoPropinas))+fila('− Gastos pagados de la caja',fmt(k.egresosCaja));
+    h+=`<div class="sep"></div><div class="h">Caja (efectivo)</div>`+fila('Base',k.base==null?'—':fmt(k.base))+fila('+ Ventas en efectivo',fmt(k.efectivoVentas))+fila('+ Servicio en efectivo',fmt(k.efectivoPropinas))+fila('− Gastos pagados de la caja',fmt(k.egresosCaja));
     r.gastosCaja.forEach(g=>{h+=fila(esc(g.concepto),fmt(g.valor),'ind')});
     h+=fila('Debería haber',k.esperado==null?'—':fmt(k.esperado),'big');
     if(cerrada){h+=fila('Se contó',fmt(k.contado))+fila('Diferencia',Math.abs(k.diferencia)<1000?'Cuadró':(k.diferencia<0?'Faltan ':'Sobran ')+fmt(Math.abs(k.diferencia)),'b')}
@@ -744,7 +746,7 @@ function vCaja(){
     h+=`<h2>Cuadre de caja · ${esc(fLarga(d.fecha))}</h2><div class="card">
       <div class="tot"><span>Base</span><span class="num">${k.base==null?'—':fmt(k.base)}</span></div>
       <div class="tot"><span>+ Ventas en efectivo</span><span class="num">${fmt(k.efectivoVentas)}</span></div>
-      <div class="tot"><span>+ Propinas en efectivo</span><span class="num">${fmt(k.efectivoPropinas)}</span></div>
+      <div class="tot"><span>+ Servicio en efectivo</span><span class="num">${fmt(k.efectivoPropinas)}</span></div>
       <div class="tot"><span>− Gastos pagados de la caja</span><span class="num">${fmt(k.egresosCaja)}</span></div>
       <div class="tot big"><span>Debería haber</span><span class="num">${k.esperado==null?'—':fmt(k.esperado)}</span></div>
       <div class="tot"><span>Se contó</span><span class="num">${k.contado==null?'sin contar':fmt(k.contado)}</span></div>
