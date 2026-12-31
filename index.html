@@ -183,8 +183,12 @@ const LOGO_CIRC='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04
 const S={
   user:ls('ra.user')||'', pin:ls('ra.pin')||'', rol:'', init:null, dia:null,
   tab:'mesas', cuentaId:null, picker:false, pickSec:'', pickQ:'', open:{}, // líneas abiertas para editar
-  fechaVer:null, egForm:{}, pend:null, users:null, pinBuf:''
+  fechaVer:null, egForm:{}, pend:null, users:null, pinBuf:'', pre:{}
 };
+try{S.pre=JSON.parse(localStorage.getItem('ra.pre')||'{}')||{}}catch(e){S.pre={}}
+function guardaPre(){try{localStorage.setItem('ra.pre',JSON.stringify(S.pre))}catch(e){}}
+function servPre(c){return c&&c.estado==='Abierta'?Number(S.pre[c.id_cuenta]||0):0}
+function servSug(c){return Math.round(subtotal(c.id_cuenta)*Number(param('propina_sugerida_pct',10))/100/100)*100}
 
 /* ================= Utilidades ================= */
 function $(id){return document.getElementById(id)}
@@ -238,7 +242,7 @@ async function refresh(force){
   if(qBusy||!S.init)return;
   if(!force&&escribiendo())return;
   try{
-    const d=await call('dia',S.fechaVer&&isAdmin()?{fecha:S.fechaVer}:{});
+    const d=await call('dia',S.fechaVer?{fecha:S.fechaVer}:{});
     if(qBusy||(!force&&escribiendo()))return;
     if(S.tab==='egresos'&&!S.cuentaId)leerEgForm();
     S.dia=d;render();
@@ -459,7 +463,8 @@ function esperaCola(){return new Promise(r=>{const t=()=>qBusy||Q.length?setTime
 function formCobrar(){
   const c=cuenta(S.cuentaId),sub=subtotal(c.id_cuenta),pct=Number(param('propina_sugerida_pct',10));
   const sug=Math.round(sub*pct/100/100)*100;
-  S.cob={forma:S.init.pagos[0],propina:0,descuento:0,motivo:'',cortesia:false,recibido:'',sug,ef:'',medio:'',medioOtro:''};
+  const pre=servPre(c);
+  S.cob={_otra:pre>0&&pre!==sug,forma:S.init.pagos[0],propina:pre,descuento:0,motivo:'',cortesia:false,recibido:'',sug,ef:'',medio:'',medioOtro:''};
   openSheet(`<div class="ttl" style="margin:4px 0 10px">Cobrar ${esc(c.mesa)}</div><div id="cobBody"></div>`);renderCobro();
 }
 function renderCobro(){
@@ -473,14 +478,14 @@ function renderCobro(){
     ${mixto&&!k.cortesia?`<div class="grid2"><div><label class="f" for="cobEf">En efectivo</label><input class="in num" id="cobEf" inputmode="numeric" value="${esc(k.ef)}" placeholder="$"></div><div><label class="f">En transferencia</label><div class="in num" style="display:flex;align-items:center;font-weight:800">${k.ef?fmt(trParte):'—'}</div></div></div>`:''}
     ${conTr?`<div><label class="f">¿Por dónde transfirió?</label><div class="chips">${medios.map(m=>`<button class="chip" data-medio="${esc(m)}" aria-pressed="${k.medio===m}">${esc(m)}</button>`).join('')}<button class="chip" data-medio="Otro" aria-pressed="${k.medio==='Otro'}">Otro</button></div>
       ${k.medio==='Otro'?`<input class="in" id="cobMedio" value="${esc(k.medioOtro)}" placeholder="¿Cuál?">`:''}</div>`:''}
-    <div><label class="f">Propina voluntaria</label><div class="chips"><button class="chip" data-prop="0" aria-pressed="${k.propina===0}">Sin propina</button><button class="chip" data-prop="${k.sug}" aria-pressed="${k.propina===k.sug&&k.sug>0}">${param('propina_sugerida_pct',10)}% · ${fmt(k.sug)}</button><button class="chip" data-prop="otra" aria-pressed="${k.propina>0&&k.propina!==k.sug}">Otro valor</button></div>
-      <input class="in num" id="cobProp" inputmode="numeric" placeholder="Valor de la propina" value="${k.propina&&k.propina!==k.sug?k.propina:''}" ${k.propina>0&&k.propina!==k.sug||k._otra?'':'hidden'}></div>
+    <div><label class="f">Servicio voluntario</label><div class="chips"><button class="chip" data-prop="0" aria-pressed="${k.propina===0}">Sin servicio</button><button class="chip" data-prop="${k.sug}" aria-pressed="${k.propina===k.sug&&k.sug>0}">${param('propina_sugerida_pct',10)}% · ${fmt(k.sug)}</button><button class="chip" data-prop="otra" aria-pressed="${k.propina>0&&k.propina!==k.sug}">Otro valor</button></div>
+      <input class="in num" id="cobProp" inputmode="numeric" placeholder="Valor del servicio" value="${k.propina&&k.propina!==k.sug?k.propina:''}" ${k.propina>0&&k.propina!==k.sug||k._otra?'':'hidden'}></div>
     <details ${k.descuento||k.cortesia?'open':''}><summary class="link" style="list-style:none">Descuento o cortesía</summary><div class="stack" style="margin-top:8px">
       <div class="grid2"><div><label class="f">Descuento</label><input class="in num" id="cobDesc" inputmode="numeric" value="${k.descuento||''}" placeholder="$0"></div><div><label class="f">Motivo</label><input class="in" id="cobMot" value="${esc(k.motivo)}" placeholder="¿Por qué?"></div></div>
       <label class="row" style="justify-content:flex-start;gap:10px"><input type="checkbox" id="cobCort" ${k.cortesia?'checked':''} style="width:22px;height:22px"> Es cortesía (no se cobra)</label></div></details>
     <div class="card"><div class="tot"><span>Consumo</span><span class="num">${fmt(sub)}</span></div>
       ${k.descuento&&!k.cortesia?`<div class="tot"><span>Descuento</span><span class="num">−${fmt(k.descuento)}</span></div>`:''}
-      ${k.propina&&!k.cortesia?`<div class="tot"><span>Propina voluntaria</span><span class="num">${fmt(k.propina)}</span></div>`:''}
+      ${k.propina&&!k.cortesia?`<div class="tot"><span>Servicio voluntario</span><span class="num">${fmt(k.propina)}</span></div>`:''}
       <div class="tot big"><span>${k.cortesia?'Cortesía':'Total a cobrar'}</span><span class="num">${fmt(total)}</span></div></div>
     ${efParte>0&&!k.cortesia?`<div class="grid2"><div><label class="f">Recibido${mixto?' en efectivo':''}</label><input class="in num" id="cobRec" inputmode="numeric" value="${esc(k.recibido)}" placeholder="$"></div><div><label class="f">Vueltas</label><div class="in num" style="display:flex;align-items:center;font-weight:800;${cambio<0&&k.recibido?'color:var(--danger)':''}">${k.recibido?fmt(cambio):'—'}</div></div></div>`:''}
     <button class="btn full green" data-act="cobrarOk">${k.cortesia?'Cerrar como cortesía':'Cobrar '+fmt(total)}</button></div>`;
@@ -494,6 +499,7 @@ async function cobrarOk(){
   await esperaCola();
   try{await doCall('cerrarCuenta',{id_cuenta:c.id_cuenta,forma_pago:k.forma,propina:k.cortesia?0:k.propina,descuento:k.cortesia?0:k.descuento,motivo_descuento:k.motivo,cortesia:k.cortesia?'Sí':'No',
       pago_efectivo:k.forma==='Mixto'?efM:0,pago_transferencia:k.forma==='Mixto'?total-efM:0,medio_transferencia:medio},'Cuenta cobrada');
+    delete S.pre[c.id_cuenta];guardaPre();
     closeSheet();await refresh(true);renderCuenta();
   }catch(e){}
 }
@@ -502,17 +508,17 @@ async function cobrarOk(){
 function reciboDatos(c,extra){
   const ls_=lineasDe(c.id_cuenta),sub=ls_.reduce((s,l)=>s+l.unidades*l.precio_cobrado,0);
   const cerrada=c.estado==='Cerrada';
-  const desc=cerrada?c.descuento:0,prop=cerrada?c.propina:((extra&&extra.propina)||0);
+  const desc=cerrada?c.descuento:0,prop=cerrada?c.propina:(extra&&extra.propina!=null?extra.propina:servPre(c));
   return {ls:ls_,sub,desc,prop,total:c.cortesia==='Sí'?0:sub-desc+prop,cerrada};
 }
 function reciboHtml(c,extra){
   const r=reciboDatos(c,extra);
   return `<div class="recibo"><div class="c"><img src="${LOGO_WORD}" alt="Río Azul"><div class="small">Café · Restaurante · Bar<br>Buenavista, Quindío</div></div>
-    <div class="small" style="margin-top:10px">${esc(c.mesa)} · Cuenta #${c.num_dia}<br>${esc(fLarga(c.fecha))} · ${esc(c.hora_cierre||c.hora_apertura)}</div>
+    ${c.estado==='Abierta'?'<div class="c" style="font-weight:800;margin-top:8px;letter-spacing:1px">PREFACTURA</div>':''}<div class="small" style="margin-top:10px">${esc(c.mesa)} · Cuenta #${c.num_dia}<br>${esc(fLarga(c.fecha))} · ${esc(c.hora_cierre||c.hora_apertura)}</div>
     <table>${r.ls.map(l=>`<tr><td>${l.unidades} × ${esc(l.producto)}</td><td class="r num">${fmt(l.unidades*l.precio_cobrado)}</td></tr>`).join('')}</table>
     <div class="tot" style="margin-top:8px"><span>Subtotal</span><span class="num">${fmt(r.sub)}</span></div>
     ${r.desc?`<div class="tot"><span>Descuento</span><span class="num">−${fmt(r.desc)}</span></div>`:''}
-    ${r.prop?`<div class="tot"><span>Propina voluntaria</span><span class="num">${fmt(r.prop)}</span></div>`:''}
+    ${r.prop?`<div class="tot"><span>Servicio voluntario</span><span class="num">${fmt(r.prop)}</span></div>`:''}
     <div class="tot big"><span>${c.cortesia==='Sí'?'Cortesía de la casa':'Total'}</span><span class="num">${fmt(r.total)}</span></div>
     ${r.cerrada&&c.forma_pago?`<div class="small" style="margin-top:4px">${pagoTexto(c)}</div>`:''}
     <div class="leg">${esc(param('leyenda_cuenta','Cuenta de consumo. No es una factura de venta.'))}<br>¡Gracias por visitarnos!</div></div>`;
@@ -525,9 +531,9 @@ function pagoTexto(c){
 }
 function reciboTexto(c){
   const r=reciboDatos(c);
-  return ['*Río Azul* · Buenavista, Quindío',c.mesa+' · Cuenta #'+c.num_dia+' · '+fLarga(c.fecha),'']
+  return ['*Río Azul* · Buenavista, Quindío'].concat(c.estado==='Abierta'?['PREFACTURA']:[],[c.mesa+' · Cuenta #'+c.num_dia+' · '+fLarga(c.fecha),''])
     .concat(r.ls.map(l=>l.unidades+' × '+l.producto+' — '+fmt(l.unidades*l.precio_cobrado)))
-    .concat(['','Subtotal: '+fmt(r.sub)],r.desc?['Descuento: −'+fmt(r.desc)]:[],r.prop?['Propina voluntaria: '+fmt(r.prop)]:[],
+    .concat(['','Subtotal: '+fmt(r.sub)],r.desc?['Descuento: −'+fmt(r.desc)]:[],r.prop?['Servicio voluntario: '+fmt(r.prop)]:[],
       ['*Total: '+fmt(r.total)+'*','',param('leyenda_cuenta','Cuenta de consumo. No es una factura de venta.'),'¡Gracias por visitarnos!']).join('\n');
 }
 function botonesRecibo(c){
@@ -535,7 +541,12 @@ function botonesRecibo(c){
 }
 function verRecibo(){
   const c=cuenta(S.cuentaId);
-  openSheet(`<div class="ttl" style="margin:4px 0 10px">Cuenta para el cliente</div>${reciboHtml(c)}<div class="stack" style="margin-top:12px">${botonesRecibo(c)}<button class="btn ghost full" data-act="closeSheet">‹ Volver a la mesa</button></div>`);
+  let serv='';
+  if(c.estado==='Abierta'){const sug=servSug(c),v=servPre(c),otro=v>0&&v!==sug;
+    serv=`<div class="card" style="margin-bottom:10px"><label class="f">Servicio voluntario</label><div class="chips"><button class="chip" data-preprop="0" aria-pressed="${v===0}">Sin servicio</button><button class="chip" data-preprop="${sug}" aria-pressed="${v===sug&&sug>0}">${param('propina_sugerida_pct',10)}% · ${fmt(sug)}</button><button class="chip" data-preprop="otra" aria-pressed="${otro||!!S._preOtra}">Otro valor</button></div>
+      ${otro||S._preOtra?`<div class="row" style="margin-top:8px;gap:8px"><input class="in num" id="preOtro" inputmode="numeric" placeholder="Valor del servicio" value="${otro?v:''}"><button class="btn sm" data-act="preOtroOk">Aplicar</button></div>`:''}
+      <div class="small muted" style="margin-top:6px">Queda guardado para cuando se cobre la mesa.</div></div>`}
+  openSheet(`<div class="ttl" style="margin:4px 0 10px">${c.estado==='Abierta'?'Prefactura para el cliente':'Cuenta para el cliente'}</div>${serv}${reciboHtml(c)}<div class="stack" style="margin-top:12px">${botonesRecibo(c)}<button class="btn ghost full" data-act="closeSheet">‹ Volver a la mesa</button></div>`);
 }
 function imprimir(){
   const c=cuenta(S.cuentaId);const w=window.open('','_blank');
@@ -640,7 +651,7 @@ function avisoMesa(){
 async function tirilla(soloVer){
   const w=soloVer?null:window.open('','_blank');if(w)w.document.write('<p style="font-family:sans-serif">Preparando resumen…</p>');
   try{
-    const r=await doCall('tirilla',S.fechaVer&&isAdmin()?{fecha:S.fechaVer}:{});
+    const r=await doCall('tirilla',S.fechaVer?{fecha:S.fechaVer}:{});
     const k=r.caja,cerrada=k.contado!=null;
     const fila=(a,b,cl)=>`<div class="t ${cl||''}"><span>${a}</span><span>${b}</span></div>`;
     let h=`<div class="c"><img src="${LOGO_WORD}" style="height:10mm"><div class="b" style="margin-top:1mm">RESUMEN DEL DÍA</div>
@@ -690,7 +701,7 @@ function vEgresos(){
     ${isAdmin()?'':'<p class="small muted" style="margin:0">Laura lo revisa después.</p>'}</div>`;
   const lista=isAdmin()?(S.dia&&S.dia.egresos||[]):(S.misEg||[]);
   h+=`<h2>${isAdmin()?'Gastos de hoy':'Lo que registraste hoy'}</h2>`;
-  h+=lista.length?`<div class="card list">${lista.map(e=>`<div class="item"><div><div class="t">${esc(e.concepto)}</div><div class="s">${esc(e.categoria)}${e.proveedor?' · '+esc(e.proveedor):''} · ${e.pagado==='Pendiente'?'<span class="pill warn">Pendiente</span>':esc(e.forma_pago)+(e.sale_de_caja==='Sí'?' de la caja':'')}${e.estado_revision==='Por revisar'?' · <span class="pill off">Por revisar</span>':''}${e.foto_url?` · <a href="${esc(e.foto_url)}" target="_blank" rel="noopener">foto</a>`:''}</div></div><b class="num">${fmt(e.valor)}</b></div>`).join('')}</div>`:'<div class="empty">Nada registrado hoy.</div>';
+  h+=lista.length?`<div class="card list">${lista.map(e=>`<div class="item"><div><div class="t">${esc(e.concepto)}</div><div class="s">${esc(e.categoria)}${e.proveedor?' · '+esc(e.proveedor):''} · ${e.pagado==='Pendiente'?'<span class="pill warn">Pendiente</span>':esc(e.forma_pago)+(e.sale_de_caja==='Sí'?' de la caja':'')}${e.estado_revision==='Por revisar'?' · <span class="pill off">Por revisar</span>':''}${e.foto_url?` · <a href="${esc(e.foto_url)}" target="_blank" rel="noopener">foto</a>`:''}</div></div><div style="display:flex;align-items:center;gap:8px"><b class="num">${fmt(e.valor)}</b>${isAdmin()?`<button class="btn sm soft" data-egedit="${esc(e.id_egreso)}">Editar</button>`:''}</div></div>`).join('')}</div>`:'<div class="empty">Nada registrado hoy.</div>';
   if(isAdmin())h+=`<button class="btn ghost full" style="margin-top:12px" data-tabgo="mas" data-pend="1">Ver pendientes y por revisar</button>`;
   return h;
 }
@@ -726,7 +737,7 @@ async function cargarEgresos(){if(!isAdmin()){try{S.misEg=await call('misEgresos
 function vCaja(){
   const d=S.dia;if(!d)return'';
   let h=`<div class="grid2" style="margin-bottom:12px"><button class="btn ghost" data-act="verTirilla">👁 Ver ventas del día</button><button class="btn ghost" data-act="tirilla">🖨 Imprimir resumen</button></div>`;
-  if(isAdmin())h+=`<div class="row" style="margin-bottom:6px"><label class="f" for="cjF" style="margin:0">Día</label><input class="in" id="cjF" type="date" value="${esc(S.fechaVer||hoy())}" style="max-width:200px"></div>`;
+  h+=`<div class="row" style="margin-bottom:6px"><label class="f" for="cjF" style="margin:0">Día</label><input class="in" id="cjF" type="date" value="${esc(S.fechaVer||hoy())}" style="max-width:200px"></div>`;
   if(!d.cajaAbierta&&(!S.fechaVer||S.fechaVer===hoy()))h+=`<div class="card stack"><b>La caja de hoy no está abierta</b><div class="row"><input class="in num" id="baseIn" inputmode="numeric" placeholder="Base del día"><button class="btn" data-act="abrirCaja">Abrir</button></div></div>`;
   if(isAdmin()&&d.caja){
     const k=d.caja;
@@ -748,6 +759,11 @@ function vCaja(){
     const top=porProducto(d);
     if(top.length)h+=`<h2>Lo que más se vendió</h2><div class="card list">${top.slice(0,12).map(x=>`<div class="item"><div><span class="t num">${x.u}×</span> ${esc(x.n)}</div><span class="num">${fmt(x.v)}</span></div>`).join('')}</div>`;
   }
+  const delDia=d.cuentas.filter(c=>c.fecha===d.fecha).sort((a,b)=>Number(b.num_dia)-Number(a.num_dia));
+  h+=`<h2>Cuentas del día · ${esc(fLarga(d.fecha))} (${delDia.length})</h2>`;
+  h+=delDia.length?`<div class="card list">${delDia.map(c=>{const tot=subtotal(c.id_cuenta)-num(c.descuento)+num(c.propina);
+    const est=c.estado==='Cerrada'?(c.cortesia==='Sí'?'<span class="pill off">Cortesía</span>':esc(c.forma_pago||'')):c.estado==='Anulada'?'<span class="pill off">Anulada</span>':'<span class="pill warn">Abierta</span>';
+    return `<div class="item"><div><div class="t">#${esc(c.num_dia)} · ${esc(c.mesa)}</div><div class="s">${esc(c.hora_apertura||'')}${c.hora_cierre?' – '+esc(c.hora_cierre):''} · ${est}</div></div><div style="display:flex;align-items:center;gap:8px"><b class="num">${fmt(tot)}</b><button class="btn sm soft" data-cuenta="${esc(c.id_cuenta)}">${c.estado==='Cerrada'?'Recibo':'Ver'}</button></div></div>`}).join('')}</div>`:'<div class="empty">No hay cuentas ese día.</div>';
   const hoyEs=!S.fechaVer||S.fechaVer===hoy();
   if(hoyEs&&d.cajaAbierta&&!d.cajaCerrada){
     const ab=abiertas().filter(c=>c.fecha===d.fecha);
@@ -789,6 +805,9 @@ function vMas(){
       h+=`<div class="card"><div class="row"><b>Por revisar (${rev.length})</b>${rev.length?'<button class="btn sm soft" data-act="revTodo">Revisar todo</button>':''}</div><div class="list">${rev.map(e=>egItem(e,`<button class="btn sm" data-rev="${e.id_egreso}">Revisado</button>`)).join('')||'<div class="empty">Nada por revisar.</div>'}</div></div>
         <div class="card"><b>Por pagar (${pag.length} · ${fmt(pag.reduce((s,e)=>s+e.valor,0))})</b><div class="list">${pag.map(e=>egItem(e,`<button class="btn sm green" data-pagar="${e.id_egreso}">Pagar</button>`)).join('')||'<div class="empty">No hay deudas pendientes.</div>'}</div></div>`;
     }
+    h+=`<h2>Gastos del mes</h2><div class="card stack"><div class="grid2"><div><label class="f" for="egMesIn">Mes</label><input class="in" id="egMesIn" type="month" value="${esc(S.egMesSel||hoy().slice(0,7))}"></div><div style="align-self:end"><button class="btn ghost full" data-act="cargarEgMes">Ver gastos</button></div></div></div>`;
+    if(S.egMes){const tot=S.egMes.reduce((a,e)=>a+Number(e.valor||0),0);
+      h+=`<div class="card"><b>${S.egMes.length} gastos · ${fmt(tot)}</b><div class="list">${S.egMes.slice().sort((a,b)=>String(b.fecha_gasto).localeCompare(String(a.fecha_gasto))).map(e=>egItem(e,'')).join('')||'<div class="empty">No hay gastos en ese mes.</div>'}</div></div>`}
     h+=`<h2>Personas</h2>`;
     if(!S.users)h+=`<button class="btn ghost full" data-act="cargarUsers">Ver y administrar personas</button>`;
     else h+=`<div class="card list">${S.users.map(u=>`<div class="item"><div><div class="t">${esc(u.usuario)} ${u.activo==='Sí'?'':'<span class="pill off">inactivo</span>'}</div><div class="s">${esc(u.rol)}${u.tienePin?'':' · <span class="pill warn">sin PIN</span>'}</div></div><button class="btn sm soft" data-user="${esc(u.usuario)}">Editar</button></div>`).join('')}</div>
@@ -799,9 +818,42 @@ function vMas(){
     <p class="small muted" style="text-align:center;margin-top:20px">Río Azul · Buenavista, Quindío</p>`;
   return h;
 }
-function egItem(e,btn){return `<div class="item"><div><div class="t">${esc(e.concepto)} · <span class="num">${fmt(e.valor)}</span></div><div class="s">${esc(fLarga(e.fecha_gasto))} · ${esc(e.categoria)}${e.proveedor?' · '+esc(e.proveedor):''} · ${esc(e.usuario)}${e.foto_url?` · <a href="${esc(e.foto_url)}" target="_blank" rel="noopener">foto</a>`:''}</div></div>${btn}</div>`}
+function egItem(e,btn){return `<div class="item"><div><div class="t">${esc(e.concepto)} · <span class="num">${fmt(e.valor)}</span></div><div class="s">${esc(fLarga(e.fecha_gasto))} · ${esc(e.categoria)}${e.proveedor?' · '+esc(e.proveedor):''} · ${esc(e.usuario)}${e.foto_url?` · <a href="${esc(e.foto_url)}" target="_blank" rel="noopener">foto</a>`:''}</div></div><div style="display:flex;gap:6px;align-items:center">${isAdmin()?`<button class="btn sm soft" data-egedit="${esc(e.id_egreso)}">Editar</button>`:''}${btn}</div></div>`}
 async function cargarPend(){try{S.pend=await doCall('pendientes');render()}catch(e){}}
 async function cargarUsers(){try{S.users=await doCall('usuarios');render()}catch(e){}}
+async function cargarEgMes(){const i=$('egMesIn');S.egMesSel=(i&&i.value)||hoy().slice(0,7);try{S.egMes=await doCall('egresosMes',{mes:S.egMesSel});render()}catch(e){}}
+function buscaEg(id){return [].concat(S.dia&&S.dia.egresos||[],S.pend||[],S.egMes||[],S.misEg||[]).find(e=>e.id_egreso===id)}
+function formEditEg(id){const e=buscaEg(id);if(!e){toast('No encuentro ese gasto. Recarga la app.',true);return}
+  S.egEd={id_egreso:e.id_egreso,fecha_gasto:String(e.fecha_gasto||'').slice(0,10),concepto:e.concepto||'',valor:e.valor,categoria:e.categoria||'',proveedor:e.proveedor||'',
+    pagado:e.pagado==='Pendiente'?'Pendiente':'Sí',forma_pago:e.forma_pago||S.init.pagos[0],sale_de_caja:e.sale_de_caja==='Sí',nota:e.nota||'',usuario:e.usuario,foto_url:e.foto_url,_borrar:false};
+  renderEgEd()}
+function leerEgEd(){const g=id=>$(id);if(!g('eeCon'))return;const E=S.egEd;
+  E.concepto=g('eeCon').value;E.valor=g('eeVal').value;E.fecha_gasto=g('eeFec').value;E.categoria=g('eeCat').value;E.proveedor=g('eeProv').value;E.nota=g('eeNota').value;
+  const c=g('eeCaja');if(c)E.sale_de_caja=c.checked}
+function renderEgEd(){const E=S.egEd,cfg=S.init;
+  if(E._borrar){openSheet(`<div class="ttl" style="margin:4px 0 12px">¿Borrar este gasto?</div><p>${esc(E.concepto)} · <b class="num">${fmt(num(E.valor))}</b> · ${esc(fLarga(E.fecha_gasto))}</p><p class="small muted">Se borra de la app y de los informes. No se puede deshacer.</p><div class="stack"><button class="btn danger full" data-act="egEdBorrarOk">Sí, borrar</button><button class="btn ghost full" data-act="egEdNoBorrar">No, volver</button></div>`);return}
+  const cats=cfg.categorias.map(c=>c.nombre);if(E.categoria&&!cats.includes(E.categoria))cats.push(E.categoria);
+  openSheet(`<div class="ttl" style="margin:4px 0 12px">Editar gasto</div><div class="stack">
+    <div><label class="f" for="eeCon">Concepto</label><input class="in" id="eeCon" value="${esc(E.concepto)}"></div>
+    <div class="grid2"><div><label class="f" for="eeVal">Valor</label><input class="in num" id="eeVal" inputmode="numeric" value="${esc(E.valor)}"></div>
+      <div><label class="f" for="eeFec">Fecha del gasto</label><input class="in" id="eeFec" type="date" value="${esc(E.fecha_gasto)}"></div></div>
+    <div><label class="f" for="eeCat">Categoría</label><select class="in" id="eeCat">${cats.map(c=>`<option ${E.categoria===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+    <div><label class="f" for="eeProv">Proveedor</label><input class="in" id="eeProv" list="provs2" value="${esc(E.proveedor)}"><datalist id="provs2">${cfg.proveedores.map(p=>`<option value="${esc(p)}">`).join('')}</datalist></div>
+    <div><label class="f">¿Ya se pagó?</label><div class="seg"><button data-egepag="Sí" aria-pressed="${E.pagado==='Sí'}">Sí, pagado</button><button data-egepag="Pendiente" aria-pressed="${E.pagado==='Pendiente'}">Queda debiendo</button></div></div>
+    ${E.pagado==='Sí'?`<div><label class="f">¿Cómo se pagó?</label><div class="seg">${cfg.pagos.map(p=>`<button data-egeforma="${esc(p)}" aria-pressed="${E.forma_pago===p}">${esc(p)}</button>`).join('')}</div></div>
+      ${E.forma_pago==='Efectivo'?`<label class="row" style="justify-content:flex-start;gap:10px"><input type="checkbox" id="eeCaja" ${E.sale_de_caja?'checked':''} style="width:22px;height:22px"> La plata salió de la caja</label>`:''}`:''}
+    <div><label class="f" for="eeNota">Nota</label><input class="in" id="eeNota" value="${esc(E.nota)}"></div>
+    <p class="small muted" style="margin:0">Registrado por ${esc(E.usuario||'')}${E.foto_url?` · <a href="${esc(E.foto_url)}" target="_blank" rel="noopener">ver foto</a>`:''}</p>
+    <button class="btn full" data-act="egEdGuardar">Guardar cambios</button>
+    <button class="btn ghost full danger" data-act="egEdBorrar">Borrar gasto</button></div>`)}
+async function egEdGuardar(){leerEgEd();const E=S.egEd,v=num(E.valor);
+  if(!E.concepto.trim()){toast('Escribe qué se compró o pagó.',true);return}
+  if(!(v>0)){toast('El valor debe ser mayor que cero.',true);return}
+  if(!E.fecha_gasto){toast('Elige la fecha.',true);return}
+  const p={id_egreso:E.id_egreso,concepto:E.concepto.trim(),valor:v,fecha_gasto:E.fecha_gasto,categoria:E.categoria,proveedor:E.proveedor.trim(),nota:E.nota,pagado:E.pagado,estado_revision:'Revisado'};
+  if(E.pagado==='Sí'){p.forma_pago=E.forma_pago;p.sale_de_caja=E.forma_pago==='Efectivo'&&E.sale_de_caja?'Sí':'No'}else{p.forma_pago='';p.sale_de_caja='No';p.fecha_pago=''}
+  try{await doCall('updEgreso',p,'Gasto corregido');closeSheet();await recargaEgresos()}catch(e){}}
+async function recargaEgresos(){try{await refresh(true);if(S.pend)S.pend=await call('pendientes');if(S.egMes)S.egMes=await call('egresosMes',{mes:S.egMesSel});render()}catch(e){render()}}
 function formPagar(id){
   const e=S.pend.find(x=>x.id_egreso===id);S.pagF=S.init.pagos[0];
   openSheet(`<div class="ttl" style="margin:4px 0 4px">Pagar ${esc(e.concepto)}</div><p class="muted" style="margin:0 0 12px">${fmt(e.valor)}${e.proveedor?' a '+esc(e.proveedor):''}</p>
@@ -860,6 +912,10 @@ document.addEventListener('click',async ev=>{
   if(d.egforma){leerEgForm();S.egForm.forma=d.egforma;return render()}
   if(d.insdel!==undefined){leerEgForm();S.egForm.compras.splice(Number(d.insdel),1);return render()}
   if(d.rev){try{await doCall('revisarEgreso',{id_egreso:d.rev});S.pend=S.pend.filter(e=>!(e.id_egreso===d.rev&&e.pagado!=='Pendiente'));S.pend.forEach(e=>{if(e.id_egreso===d.rev)e.estado_revision='Revisado'});render()}catch(e){}return}
+  if(d.egedit)return formEditEg(d.egedit);
+  if(d.egepag){S.egEd.pagado=d.egepag;leerEgEd();return renderEgEd()}
+  if(d.egeforma){S.egEd.forma_pago=d.egeforma;leerEgEd();return renderEgEd()}
+  if(d.preprop!==undefined){if(d.preprop==='otra'){S._preOtra=true;verRecibo();const i=$('preOtro');if(i)i.focus();return}S._preOtra=false;S.pre[S.cuentaId]=Number(d.preprop);guardaPre();return verRecibo()}
   if(d.pagar)return formPagar(d.pagar);
   if(d.pgf){S.pagF=d.pgf;document.querySelectorAll('[data-pgf]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pgf===S.pagF)));return}
   if(d.pagok){try{await doCall('pagarEgreso',{id_egreso:d.pagok,forma_pago:S.pagF,sale_de_caja:$('pgCaja').checked?'Sí':'No'},'Pagado');closeSheet();S.pend=await call('pendientes');await refresh(true)}catch(e){}return}
@@ -885,7 +941,11 @@ document.addEventListener('click',async ev=>{
     async anularOk(){const m=$('anMot').value.trim();if(!m){toast('Escribe el motivo.',true);return}try{await doCall('anularCuenta',{id_cuenta:S.cuentaId,motivo:m},'Cuenta anulada');closeSheet();await refresh(true);renderCuenta()}catch(e){}},
     async reabrir(){try{await doCall('reabrirCuenta',{id_cuenta:S.cuentaId},'Cuenta abierta otra vez');await refresh(true);renderCuenta()}catch(e){}},
     insAdd(){leerEgForm();(S.egForm.compras=S.egForm.compras||[]).push({});render()},
-    egGuardar, cargarPend, cargarUsers,
+    preOtroOk(){const v=num(($('preOtro')||{}).value);if(!(v>=0)){toast('Escribe el valor.',true);return}S.pre[S.cuentaId]=v;S._preOtra=v>0&&v!==servSug(cuenta(S.cuentaId));guardaPre();verRecibo()},
+    egGuardar, cargarPend, cargarUsers, cargarEgMes, egEdGuardar,
+    egEdBorrar(){S.egEd._borrar=true;leerEgEd();renderEgEd()},
+    egEdNoBorrar(){S.egEd._borrar=false;renderEgEd()},
+    async egEdBorrarOk(){try{await doCall('delEgreso',{id_egreso:S.egEd.id_egreso},'Gasto borrado');closeSheet();await recargaEgresos()}catch(e){}},
     async informes(){try{const r=await doCall('informes',{});toast('Informes de '+r.mes+' actualizados')}catch(e){}},
     async revTodo(){const ids=S.pend.filter(e=>e.estado_revision==='Por revisar').map(e=>e.id_egreso);try{await doCall('revisarEgreso',{ids},'Todo revisado');S.pend=await call('pendientes');render()}catch(e){}},
     userNuevo(){formUser('')},
